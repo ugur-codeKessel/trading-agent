@@ -1,6 +1,6 @@
 import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import auth from '../api/auth.mjs';
 import { sessionEmail } from '../lib/auth.mjs';
@@ -17,10 +17,12 @@ const post = {
   body: { credential, g_csrf_token: 'example' }
 };
 
-const keys = ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'ALLOWED_EMAILS'];
+const keys = ['VERCEL_ENV', 'ALLOWED_EMAILS_SHA256', 'GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'ALLOWED_EMAILS'];
 const saved = keys.map(key => [key, process.env[key]]);
 beforeEach(t => {
   t.mock.method(console, 'warn', () => {});
+  delete process.env.VERCEL_ENV;
+  delete process.env.ALLOWED_EMAILS_SHA256;
   process.env.GOOGLE_CLIENT_ID = clientId;
   process.env.SESSION_SECRET = randomBytes(32).toString('base64');
   process.env.ALLOWED_EMAILS = account.toUpperCase() + ', ' + email2;
@@ -50,7 +52,7 @@ function mockGoogle(t, payload = claims) {
 test('configuration fails closed and never sends the allowlist or key', async t => {
   const mock = mockGoogle(t);
   assert.deepEqual((await request()).body, { configured: true, authenticated: false, clientId });
-  for (const key of keys) {
+  for (const key of keys.slice(2)) {
     const original = process.env[key];
     delete process.env[key];
     assert.deepEqual((await request()).body, { configured: false, authenticated: false });
@@ -158,9 +160,9 @@ async function beginPopup() {
   };
 }
 
-function checkFailure(result, code, status = 403) {
+function checkFailure(result, code, status = 403, selectedEmail) {
   assert.equal(result.status, status);
-  assert.deepEqual(result.body, { error: code });
+  assert.deepEqual(result.body, selectedEmail ? { error:code, selectedEmail } : {error:code});
   assert.equal(result.headers['set-cookie'], undefined);
   assert.equal(result.headers.location, undefined);
 }
@@ -214,19 +216,19 @@ test('popup never accepts a missing or mismatched ID token nonce, unverified or 
     [{ email: 'portal.test+disabled@gmail.com' }, 'account', 403]
   ]) {
     const mock = mockGoogle(t, { ...claims, nonce, ...changes });
-    checkFailure(await submit(), code, status);
+    checkFailure(await submit(), code, status, code === 'account' ? changes.email : undefined);
     mock.mock.restore();
   }
   process.env.ALLOWED_EMAILS = email2;
   mockGoogle(t, { ...claims, nonce });
-  checkFailure(await submit(), 'account');
+  checkFailure(await submit(), 'account', 403, account);
   assert.equal(JSON.stringify(console.warn.mock.calls.map(call => call.arguments)).includes(nonce), false);
 });
 
-test('verified consumer Gmail dot equivalents retain the returned address, with no plus or domain aliases', async t => {
+test('verified consumer Gmail dot equivalents retain the returned address, including legacy Google Mail and excluding plus and other domains', async t => {
   const { nonce, submit } = await beginPopup();
   process.env.ALLOWED_EMAILS = 'Synthetic.Portal.Fixture@gmail.com';
-  for (const email of ['syntheticportalfixture@gmail.com', 'synthetic.portal.fixture@gmail.com']) {
+  for (const email of ['syntheticportalfixture@gmail.com', 'synthetic.portal.fixture@gmail.com', 'synthetic.portal.fixture@googlemail.com']) {
     const mock = mockGoogle(t, { ...claims, nonce, email });
     const result = await submit({}, { credential });
     assert.equal(result.status, 200);
@@ -235,10 +237,10 @@ test('verified consumer Gmail dot equivalents retain the returned address, with 
     assert.equal(await sessionEmail({ headers: { cookie } }), email);
     mock.mock.restore();
   }
-  for (const email of ['syntheticportalfixture+alias@gmail.com', 'syntheticportalfixture@googlemail.com',
+  for (const email of ['syntheticportalfixture+alias@gmail.com', 'syntheticportalfixture@googlemail.com.example.test',
                        'syntheticportalfixture@example.test', 'syntheticportalfixture2@gmail.com']) {
     const mock = mockGoogle(t, { ...claims, nonce, email });
-    checkFailure(await submit(), 'account');
+    checkFailure(await submit(), 'account', 403, email);
     mock.mock.restore();
   }
 });
@@ -271,4 +273,42 @@ test('legacy redirect handles a streamed form body and rejects duplicate credent
     assert.equal(malformed.headers['set-cookie'], undefined);
   }
   assert.equal(verifier.mock.callCount(), 1);
+});
+
+test('production requires the intended address set and only exposes a configuration flag', async t => {
+  process.env.VERCEL_ENV='production';
+  assert.equal((await request()).body.configured,false);
+  const digest = createHash('sha256').update([account,email2].sort().join(',')).digest('hex');
+  process.env.ALLOWED_EMAILS_SHA256 = digest;
+  process.env.ALLOWED_EMAILS = email2 + '; ' + account.toUpperCase();
+  const result = await request();
+  assert.deepEqual(result.body,{configured:true, authenticated:false, clientId});
+  for (const email of [account,email2]) {
+    const {nonce,submit}=await beginPopup();
+    const verifier=mockGoogle(t,{...claims,nonce,email});
+    assert.equal((await submit()).status,200);
+    verifier.mock.restore();
+  }
+  for(const emails of [account,account+','+account,account+','+email2+',other@gmail.com']) {
+    process.env.ALLOWED_EMAILS=emails;
+    assert.equal((await request()).body.configured,false);
+  }
+  assert.equal(JSON.stringify(result).includes(digest),false);
+});
+
+test('only the browser that supplied a verified identity may see its selected account', async t => {
+  const {nonce,submit}=await beginPopup();
+  const selected='person@example.test';
+  const verifier=mockGoogle(t,{...claims,nonce,email:selected});
+  const result=await submit();
+  checkFailure(result,'account',403,selected);
+  assert.match(result.headers['cache-control'],/no-store/);
+  assert.equal(JSON.stringify(result).includes(email2),false);
+  assert.equal(JSON.stringify(console.warn.mock.calls.map(c=>c.arguments)).includes(selected),false);
+  const legacy=await request(post);
+  assert.equal(legacy.headers.location,'/?auth=account');
+  assert.equal(JSON.stringify(legacy).includes(selected),false);
+  verifier.mock.restore();
+  mockGoogle(t,{...claims,nonce,email:selected,email_verified:false});
+  checkFailure(await submit(),'verification',401);
 });

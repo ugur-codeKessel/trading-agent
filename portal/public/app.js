@@ -17,8 +17,13 @@ const feedback = new Map([
 ]);
 
 retry.onclick = () => location.replace('/');
-function message(code) {
+function message(code, selectedEmail) {
   status.textContent = feedback.get(code) || feedback.get('network');
+  if (code === 'account' && selectedEmail) {
+    const id = document.createElement('bdi');
+    id.textContent = selectedEmail;
+    status.replaceChildren('Google hat ', id, ' bestätigt. Dieses Google-Konto ist nicht freigegeben. Bitte wähle „Anderes Konto verwenden“ und anschließend dein freigegebenes Gmail-Konto.');
+  }
   retry.hidden = code === 'account' || code === 'denied';
 }
 async function authInfo(begin = false) {
@@ -47,7 +52,7 @@ async function finish(response, nonce) {
       body:JSON.stringify({credential:response.credential})
     });
     const data = await res.json();
-    if (!res.ok || !data.authenticated) return message(data.error);
+    if (!res.ok || !data.authenticated) return message(data.error, data.selectedEmail);
     const user = await authInfo();
     if (!user.authenticated) return message('cookies');
     await dashboard(user);

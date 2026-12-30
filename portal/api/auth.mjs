@@ -34,11 +34,12 @@ function sameOrigin(req) {
   return Boolean(host && origin === 'https://' + host);
 }
 
-function reject(res, popup, code) {
+function reject(res, popup, code, selectedEmail) {
   // Fixed codes only. Verification libraries may include raw tokens in errors.
   console.warn('portal_login_failure', code);
   if (popup) {
     const status = {account:403, challenge:403, origin:403, format:400, verification:401}[code] || 503;
+    if (code === 'account' && selectedEmail) return json(res, status, {error:code, selectedEmail});
     return json(res, status, {error:code});
   }
   res.statusCode = 303;
@@ -79,7 +80,8 @@ export default async function auth(req, res) {
   try {
     session = await signIn(req, body, {popup});
   } catch (error) {
-    return reject(res, popup, error instanceof LoginError ? error.code : 'session');
+    if (error instanceof LoginError) return reject(res, popup, error.code, error.selectedEmail);
+    return reject(res, popup, 'session');
   }
   res.setHeader('Set-Cookie', popup ? [session, clearChallenge()] : session);
   if (popup) return json(res, 200, {authenticated:true});

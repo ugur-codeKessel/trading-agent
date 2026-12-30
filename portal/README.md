@@ -12,11 +12,12 @@ In den Produktionseinstellungen des Projekts auf Vercel einrichten und danach ne
 | --- | --- |
 | GOOGLE_CLIENT_ID | Webclient-ID für genau diese Anwendung |
 | ALLOWED_EMAILS | Vollständige Gmail-Adressen, mit Komma getrennt |
+| ALLOWED_EMAILS_SHA256 | In Vercel Production erforderlicher SHA-256-Prüfwert der kleingeschriebenen, alphabetisch sortierten Adressen, durch Kommas ohne Leerzeichen oder abschließenden Zeilenumbruch getrennt. Bei Änderungen der Freigaben neu berechnen und zusammen mit der Liste aktualisieren. |
 | SESSION_SECRET | Unabhängiger, zufälliger Sitzungsschlüssel mit mindestens 32 Byte Entropie |
 | BLOB_READ_WRITE_TOKEN | Über den verbundenen privaten Vercel-Blob-Speicher |
 | PAPER_UPLOAD_TOKEN | Separater zufälliger Schlüssel für den ausschließlich schreibenden Berichtsexport |
 
-Ohne gültige Google-Konfiguration bleibt das Portal gesperrt. Der Server prüft das Google-Token und die bestätigte Gmail-Adresse. Bei privaten Gmail-Adressen werden gleichwertige Punktschreibweisen berücksichtigt. Plus-Zusätze und Workspace-Domains erhalten keine zusätzliche Berechtigung. Die Sitzung läuft nach acht Stunden ab. Der Berichtsabruf prüft die Freigabe bei jedem Aufruf erneut. Beide zugelassenen Nutzer haben dieselben Leserechte. Der API-Schlüssel für den Upload gewährt keinen Lesezugang. Wechselt die Produktionsdomain, müssen die Google-Einstellungen und das Upload-Ziel gemeinsam aktualisiert werden.
+Ohne gültige Google-Konfiguration bleibt das Portal gesperrt. Der Server prüft das Google-Token und die bestätigte Gmail-Adresse. Bei privaten Gmail-Adressen werden gleichwertige Punktschreibweisen und die ältere Endung @googlemail.com berücksichtigt. Bei einer Ablehnung zeigt der Browser ausschließlich die gerade von Google bestätigte Adresse an. Weder diese Adresse noch die Freigabeliste werden im Fehlerprotokoll gespeichert. Plus-Zusätze und Workspace-Domains erhalten keine zusätzliche Berechtigung. Die Sitzung läuft nach acht Stunden ab. Der Berichtsabruf prüft die Freigabe bei jedem Aufruf erneut. Beide zugelassenen Nutzer haben dieselben Leserechte. Der API-Schlüssel für den Upload gewährt keinen Lesezugang. Wechselt die Produktionsdomain, müssen die Google-Einstellungen und das Upload-Ziel gemeinsam aktualisiert werden.
 
 ## Betrieb und Grenzen
 

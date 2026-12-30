@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { SignJWT, jwtVerify } from 'jose';
 
@@ -10,15 +10,17 @@ const MAX_AGE = 8 * 60 * 60;
 
 function gmail(value) {
   if (typeof value !== 'string' || value.length > 254) return null;
-  const email = value.toLowerCase();
-  return /^[a-z0-9][a-z0-9.+_-]*@gmail\.com$/.test(email) ? email : null;
+  const email = value.trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9.+_-]*@(gmail|googlemail)\.com$/.test(email) ? email : null;
 }
 
-// Consumer Gmail addresses identify the same inbox with or without dots.
-// No plus stripping, domain aliases, or Workspace addresses.
+// Only verified consumer Gmail, including the legacy German Google Mail suffix.
+// Workspace domains and arbitrary aliases are never mapped to Gmail.
 function identity(email) {
-  if (!email || !/^[a-z0-9]+(?:\.[a-z0-9]+)*@gmail\.com$/.test(email)) return email;
-  return email.slice(0, -10).replaceAll('.', '') + '@gmail.com';
+  if (!email) return null;
+  const local = email.split('@')[0];
+  const username = /^[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(local) ? local.replaceAll('.', '') : local;
+  return username + '@gmail.com';
 }
 
 function config() {
@@ -26,6 +28,13 @@ function config() {
   const key = Buffer.from(process.env.SESSION_SECRET?.trim() || '', 'utf8');
   const emails = (process.env.ALLOWED_EMAILS || '').split(/[,;\s]+/).filter(Boolean).map(gmail);
   if (!clientId || key.length < 32 || !emails.length || emails.includes(null)) return null;
+  // Check the actual server configuration against the separately provisioned
+  // expected list. Neither addresses nor the reference digest leave the server.
+  const expected = process.env.ALLOWED_EMAILS_SHA256?.trim();
+  if (process.env.VERCEL_ENV === 'production' || expected) {
+    const actual = createHash('sha256').update(emails.sort().join(',')).digest('hex');
+    if (!expected || expected !== actual) return null;
+  }
   return { clientId, key, allowed: new Set(emails.map(identity)) };
 }
 
@@ -107,7 +116,15 @@ export async function signIn(req, body, { popup = false } = {}) {
   }
   if (popup && !same(nonce, user.nonce)) throw new LoginError('challenge');
   const email = gmail(user.email);
-  if (!email || !settings.allowed.has(identity(email))) throw new LoginError('account');
+  if (!email || !settings.allowed.has(identity(email))) {
+    const refusal = new LoginError('account');
+    // Only the calling browser may see its own verified account after the nonce check.
+    if (popup && typeof user.email === 'string' && user.email.length <= 254 &&
+        /^[^@\s\p{C}]+@[^@\s\p{C}]+$/u.test(user.email)) {
+      Object.defineProperty(refusal, 'selectedEmail', { value:user.email });
+    }
+    throw refusal;
+  }
 
   const token = await new SignJWT({ email })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
