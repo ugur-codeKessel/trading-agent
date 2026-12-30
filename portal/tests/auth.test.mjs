@@ -94,8 +94,42 @@ test('rejects unapproved addresses, unverified profiles, missing subjects and wr
     assert.equal(res.headers.location, 'email' in wrong ? '/?auth=account' : '/?auth=verification');
     assert.equal(res.headers['set-cookie'], undefined);
   }
-  process.env.ALLOWED_EMAILS = 'non-gmail@example.test';
-  assert.equal((await request()).body.configured, false);
+  for (const invalid of ['*@example.test', '@example.test', 'x@y@z.test', 'user@invalid', 'a@example..test']) {
+    process.env.ALLOWED_EMAILS = invalid;
+    assert.equal((await request()).body.configured, false);
+  }
+});
+
+test('only the configured Workspace mailbox in the verified hosted domain is admitted', async t => {
+  const company = 'portal.person@company.example';
+  const hd = 'company.example';
+  const approved = [company, 'other.person@gmail.com'];
+  process.env.VERCEL_ENV = 'production';
+  process.env.ALLOWED_EMAILS = approved.join(',');
+  process.env.ALLOWED_EMAILS_SHA256 = createHash('sha256').update([...approved].sort().join(',')).digest('hex');
+  for (const profile of [{ email:company.toUpperCase(), hd }, { email:approved[1] }]) {
+    const { nonce, submit } = await beginPopup();
+    const verifier = mockGoogle(t, { ...claims, nonce, ...profile });
+    const result = await submit();
+    verifier.mock.restore();
+    assert.equal(result.status, 200);
+    const cookie = result.headers['set-cookie'][0].split(';')[0];
+    assert.equal(await sessionEmail({ headers:{cookie} }), profile.email.toLowerCase());
+  }
+  for (const email of ['portal.person@gmail.com', 'portalperson@gmail.com', 'portal.person@googlemail.com',
+    'portalperson@company.example', 'portal.person+extra@company.example', 'unrelated@company.example',
+    'portal.person@company.example.invalid']) {
+    const { nonce, submit } = await beginPopup();
+    const verifier = mockGoogle(t, { ...claims, nonce, email, hd });
+    checkFailure(await submit(), 'account', 403, email);
+    verifier.mock.restore();
+  }
+  for (const change of [{hd:undefined}, {hd:'other.example'}, {hd:true}, {email_verified:false}]) {
+    const { nonce, submit } = await beginPopup();
+    const verifier = mockGoogle(t, { ...claims, nonce, email:company, hd, ...change });
+    checkFailure(await submit(), 'verification', 401);
+    verifier.mock.restore();
+  }
 });
 
 test('credential errors do not leak Google errors or tokens', async t => {

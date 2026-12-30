@@ -8,16 +8,19 @@ const COOKIE = '__Host-portal';
 const CHALLENGE = '__Host-portal-login';
 const MAX_AGE = 8 * 60 * 60;
 
-function gmail(value) {
+function address(value) {
   if (typeof value !== 'string' || value.length > 254) return null;
   const email = value.trim().toLowerCase();
-  return /^[a-z0-9][a-z0-9.+_-]*@(gmail|googlemail)\.com$/.test(email) ? email : null;
+  return /^[a-z0-9][a-z0-9.+_-]{0,63}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(email) ? email : null;
 }
 
-// Only verified consumer Gmail, including the legacy German Google Mail suffix.
-// Workspace domains and arbitrary aliases are never mapped to Gmail.
+function consumerGmail(email) {
+  return /@(gmail|googlemail)\.com$/.test(email);
+}
+
+// Keep the full Workspace address, including its domain and all dots.
 function identity(email) {
-  if (!email) return null;
+  if (!email || !consumerGmail(email)) return email;
   const local = email.split('@')[0];
   const username = /^[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(local) ? local.replaceAll('.', '') : local;
   return username + '@gmail.com';
@@ -26,7 +29,7 @@ function identity(email) {
 function config() {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   const key = Buffer.from(process.env.SESSION_SECRET?.trim() || '', 'utf8');
-  const emails = (process.env.ALLOWED_EMAILS || '').split(/[,;\s]+/).filter(Boolean).map(gmail);
+  const emails = (process.env.ALLOWED_EMAILS || '').split(/[,;\s]+/).filter(Boolean).map(address);
   if (!clientId || key.length < 32 || !emails.length || emails.includes(null)) return null;
   // Check the actual server configuration against the separately provisioned
   // expected list. Neither addresses nor the reference digest leave the server.
@@ -115,7 +118,7 @@ export async function signIn(req, body, { popup = false } = {}) {
     throw new LoginError('verification');
   }
   if (popup && !same(nonce, user.nonce)) throw new LoginError('challenge');
-  const email = gmail(user.email);
+  const email = address(user.email);
   if (!email || !settings.allowed.has(identity(email))) {
     const refusal = new LoginError('account');
     // Only the calling browser may see its own verified account after the nonce check.
@@ -124,6 +127,12 @@ export async function signIn(req, body, { popup = false } = {}) {
       Object.defineProperty(refusal, 'selectedEmail', { value:user.email });
     }
     throw refusal;
+  }
+  // A verified third-party email alone does not establish Workspace ownership.
+  // Require Google's signed hosted-domain claim as well as an exact list entry.
+  if (!consumerGmail(email) &&
+      (typeof user.hd !== 'string' || user.hd.toLowerCase() !== email.split('@')[1])) {
+    throw new LoginError('verification');
   }
 
   const token = await new SignJWT({ email })
@@ -150,7 +159,7 @@ export async function sessionEmail(req) {
       maxTokenAge: MAX_AGE,
       requiredClaims: ['sub', 'iat', 'exp', 'email']
     });
-    const email = gmail(payload.email);
+    const email = address(payload.email);
     return settings.allowed.has(identity(email)) ? email : null;
   } catch {
     return null;

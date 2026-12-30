@@ -3,7 +3,7 @@ const status = document.querySelector('#status');
 const retry = document.querySelector('#retry');
 const button = document.querySelector('#google');
 const feedback = new Map([
-  ['account','Dieses Google-Konto ist nicht freigegeben. Wähle im Google-Fenster „Anderes Konto verwenden“ und melde dich mit deinem privaten Gmail-Konto an.'],
+  ['account','Dieses Google-Konto ist nicht freigegeben. Wähle im Google-Fenster „Anderes Konto verwenden“ und melde dich mit deinem freigegebenen Google-Konto an.'],
   ['challenge','Die Anmeldebestätigung ist abgelaufen oder das Browser-Cookie fehlt. Bitte lade die Seite neu und erlaube Cookies für diese Seite.'],
   ['verification','Der Google-Nachweis konnte nicht bestätigt werden. Bitte melde dich erneut an.'],
   ['configuration','Die Google-Anmeldung ist noch nicht eingerichtet. Der Zugang bleibt gesperrt.'],
@@ -11,7 +11,7 @@ const feedback = new Map([
   ['format','Die Google-Antwort war unvollständig. Bitte starte die Anmeldung erneut.'],
   ['session','Die Sitzung konnte nicht angelegt werden. Bitte versuche es erneut.'],
   ['cookies','Der Browser konnte die Sitzung nicht speichern. Erlaube Cookies für diese Seite und versuche es erneut.'],
-  ['denied','Der vorherige Anmeldeversuch ist fehlgeschlagen. Bitte wähle dein Gmail-Konto erneut aus.'],
+  ['denied','Der vorherige Anmeldeversuch ist fehlgeschlagen. Bitte wähle dein Google-Konto erneut aus.'],
   ['network','Die Verbindung zum Portal ist fehlgeschlagen. Bitte versuche es erneut.'],
   ['script','Google konnte nicht geladen werden. Bitte prüfe deine Verbindung und lade die Seite neu.']
 ]);
@@ -22,7 +22,7 @@ function message(code, selectedEmail) {
   if (code === 'account' && selectedEmail) {
     const id = document.createElement('bdi');
     id.textContent = selectedEmail;
-    status.replaceChildren('Google hat ', id, ' bestätigt. Dieses Google-Konto ist nicht freigegeben. Bitte wähle „Anderes Konto verwenden“ und anschließend dein freigegebenes Gmail-Konto.');
+    status.replaceChildren('Google hat ', id, ' bestätigt. Dieses Google-Konto ist nicht freigegeben. Bitte wähle „Anderes Konto verwenden“ und anschließend dein freigegebenes Google-Konto.');
   }
   retry.hidden = code === 'account' || code === 'denied';
 }

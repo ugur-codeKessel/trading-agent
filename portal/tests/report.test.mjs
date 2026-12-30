@@ -104,6 +104,15 @@ test('GET needs a signed session, POST needs a separate Bearer token and JSON', 
   assert.deepEqual(calls, []);
 });
 
+test('replacing a Gmail entry with its Workspace namesake immediately revokes the old report session', async t => {
+  const { get, calls } = await fixture(t);
+  assert.equal((await get()).status, 200);
+  calls.length = 0;
+  process.env.ALLOWED_EMAILS = 'report.test+fake@company.example,other.person@gmail.com';
+  assert.equal((await get()).status, 401);
+  assert.deepEqual(calls, []);
+});
+
 test('missing configuration cannot allow a write or an unauthenticated read', async t => {
   const { post, get, calls, send } = await fixture(t);
   delete process.env.PAPER_UPLOAD_TOKEN;
