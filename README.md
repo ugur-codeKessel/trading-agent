@@ -1,3 +1,13 @@
+# codekessel · Trading Agent
+
+Dieser Fork ergänzt ibclient um ein geschütztes [Berichtsportal auf Vercel](portal/README.md) und einen [lokalen Export für das IBKR-Testdepot](paper_bridge/README.md). Nur das Portal wird auf Vercel veröffentlicht. Es enthält keine Orderfunktionen. Der Start einer Simulation, die Anmeldung am IB Gateway und die Aktivierung von Datenfeeds sind separate Schritte.
+
+![Zielarchitektur des Simulationsmonats](docs/architektur.svg)
+
+Die nachfolgende Dokumentation beschreibt das ursprüngliche Projekt. Für die Simulation nur den Paper-Modus nutzen. Die ursprünglichen Handelsfunktionen des lokalen Backends sind vom Portal getrennt.
+
+---
+
 <div align="center">
 
 <picture>

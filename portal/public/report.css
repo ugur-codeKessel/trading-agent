@@ -1,0 +1,98 @@
+.report {
+  --ink: #102d31;
+  --green: #006956;
+  --muted: #536d6b;
+  --line: #dce5e2;
+  min-height: 100vh;
+  background: #f3f6f5;
+  color: var(--ink);
+  font: 15px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.report * { box-sizing: border-box }
+.report :is(h1,h2,h3,p) { margin: 0 }
+.report .wrap { width: min(1120px, 91%); margin: 0 auto }
+.report :is(.bar,.brand,.tools,.controls,.panel-head,.entry-head) { display: flex; align-items: center; gap: 12px }
+.report .top { background: white; border-bottom: 1px solid var(--line) }
+.report .bar { min-height: 74px; gap: 20px; justify-content: space-between }
+.report .brand { white-space: nowrap; font-size: 15px; font-weight: 550; letter-spacing: -.025em }
+.report .brand strong { color: var(--green); font-size: 21px; font-weight: 800; letter-spacing: -.055em }
+.report .brand span { padding-left: 12px; border-left: 1px solid var(--line) }
+.report .email { margin-left: auto; font-size: 13px; color: var(--muted) }
+.report :is(select,button) {
+  font: inherit; font-size: 14px; font-weight: 550; background: white; color: var(--ink);
+  min-height: 42px; padding: 8px 14px; border-radius: 9px; border: 1px solid #cbd9d5; cursor: pointer;
+}
+.report select { min-width: 0; padding-left: 10px }
+.report button:hover { background: #eef5f2 }
+.report :is(select, button):focus-visible { outline: 3px solid #43a891; outline-offset: 3px }
+.report .refresh { color: white; background: var(--green); border-color: var(--green) }
+.report .refresh:hover { background: #004e41 }
+.report :disabled { opacity: .68; cursor: default }
+.report .tools { justify-content: space-between; align-items: flex-end; margin: 38px 0 24px; flex-wrap: wrap }
+.report .title { display: flex; flex-direction: column; align-items: flex-start; gap: 8px }
+.report :is(.badge,.action,.count) { border-radius: 7px; padding: 3px 9px; background: #e2f1eb; color: var(--green); font-size: 12px; font-weight: 650 }
+.report .badge { text-transform: uppercase; letter-spacing: .1em; font-size: 11px }
+.report h1 { font-size: clamp(30px,4vw,40px); line-height: 1.15; font-weight: 680; letter-spacing: -.045em }
+.report h2 { font-size: 19px; font-weight: 650; letter-spacing: -.025em }
+.report h3 { font-size: 16px; font-weight: 600; margin-top: 10px }
+.report :is(.status,.error) { position: relative; border-radius: 12px; padding: 15px 20px 15px 42px; font-size: 14px }
+.report .status:before { content: ''; position: absolute; width: 9px; height: 9px; border-radius: 50%; left: 19px; top: 21px; background: currentColor }
+.report .status p { margin-top: 3px; color: inherit }
+.report .warning { background: #fff3e4; color: #854217; border: 1px solid #f1d8b8 }
+.report .warning:before { background: #de7826 }
+.report .available { background: #e3f2eb; color: #095641; border: 1px solid #cae7dd }
+.report .error { background: #ffece7; color: #99372c; margin-bottom: 12px; padding-left: 18px }
+.report .error:empty { display: none }
+.report :is(.summary,.panel) { margin-top: 20px; background: white; border: 1px solid var(--line); border-radius: 16px; padding: 23px 26px; min-width: 0; box-shadow: 0 2px 4px #102d3103 }
+.report .metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 22px }
+.report .metric + .metric { padding-left: 25px; border-left: 1px solid var(--line) }
+.report .metric p { font-size: 14px; font-weight: 550 }
+.report .metric strong { display: block; margin-top: 5px; font-size: clamp(20px,2.4vw,31px); font-weight: 650; letter-spacing: -.036em }
+.report .gain { color: var(--green) }
+.report .loss { color: #b13d30 }
+.report :is(.note,.muted,.empty,.foot) { color: var(--muted) }
+.report .note { margin-top: 10px; font-size: 13px }
+.report .summary .note { margin-top: 16px }
+.report .columns { display: grid; grid-template-columns: minmax(0,1.52fr) minmax(0,1fr); gap: 20px; align-items: start }
+.report .empty { margin-top: 18px; border-top: 1px solid var(--line); padding: 20px 0; font-size: 14px }
+.report .entry { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line) }
+.report .entry-head { flex-wrap: wrap; gap: 8px }
+.report time { margin-left: auto; font-size: 13px }
+.report .reason { margin-top: 10px; font-size: 14px; line-height: 1.65 }
+.report .more { margin-top: 20px; width: 100% }
+.report table { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: 14px; table-layout: fixed }
+.report :is(th,td) { text-align: right; padding: 12px 0 12px 8px }
+.report :is(th,td):first-child { text-align: left; width: 40%; padding-left: 0 }
+.report th { font-weight: 550; font-size: 12px; color: var(--muted) }
+.report td { border-top: 1px solid var(--line) }
+.report small { display: block; font-size: 11px }
+.report .foot { padding: 28px 0 36px; font-size: 12px; text-align: center }
+@media (max-width: 880px) {
+  .report .columns { grid-template-columns: 1fr; gap: 0 }
+  .report .metric + .metric { padding-left: 14px }
+  .report .metrics { gap: 12px }
+}
+@media (max-width: 700px) {
+  .report .email { display: none }
+  .report .tools { display: block; margin: 26px 0 16px }
+  .report .controls { margin-top: 16px; gap: 8px }
+  .report select { flex: 1; width: 0 }
+  .report :is(.summary,.panel) { margin-top: 14px; padding: 18px }
+  .report .metrics { display: block }
+  .report .metric { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap }
+  .report .metric + .metric { padding: 10px 0 0; margin-top: 10px; border: 0; border-top: 1px solid var(--line) }
+  .report .metric strong { margin: 0; font-size: 18px }
+  .report .brand { gap: 9px; font-size: 13px }
+  .report .brand span { padding-left: 9px }
+  .report .brand strong { font-size: 18px }
+  .report .bar { gap: 5px; min-height: 64px }
+  .report button { padding: 8px 10px; font-size: 13px }
+  .report .status { padding-right: 14px }
+}
+@media (max-width: 355px) {
+  .report .brand { align-items: flex-start; flex-direction: column; gap: 0 }
+  .report .brand span { border: 0; padding: 0 }
+}

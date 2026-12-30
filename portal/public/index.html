@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#102d31">
+  <title>Trading Agent · codekessel</title>
+  <link rel="icon" type="image/svg+xml" href="/mark.svg">
+  <link rel="stylesheet" href="/main.css">
+  <link rel="stylesheet" href="/report.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<main id="root" class="login">
+  <header><img src="/mark.svg" width="36" height="36" alt="">codekessel</header>
+  <section class="frame" aria-label="Anmeldung zum Testdepot">
+    <div class="art">
+      <span class="tag">Simulationsmodus</span>
+      <svg viewBox="0 0 435 255" aria-hidden="true">
+        <defs>
+          <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.15" fill="#9adbc3" opacity=".37"/></pattern>
+          <linearGradient id="depth" x2="0" y2="100%"><stop stop-color="#9bf2cc" stop-opacity=".24"/><stop offset="1" stop-color="#9bf2cc" stop-opacity="0"/></linearGradient>
+        </defs>
+        <rect width="435" height="255" fill="url(#grid)"/>
+        <path d="M2 194L56 163L87 178L142 115L193 142L254 63L305 109L337 87L376 99L422 35V255H2Z" fill="url(#depth)"/>
+        <path d="M2 194L56 163L87 178L142 115L193 142L254 63L305 109L337 87L376 99L422 35" fill="none" stroke="#90e3bc" stroke-width="3.5" stroke-linejoin="round"/>
+        <path d="M2 158C90 112 131 203 237 125S361 194 422 110" fill="none" stroke="#ffb982" stroke-width="2.5" stroke-dasharray="6 6"/>
+        <g fill="#102d31" stroke="#94e9c2" stroke-width="3"><circle cx="142" cy="115" r="6"/><circle cx="254" cy="63" r="6"/><circle cx="422" cy="35" r="6"/></g>
+      </svg>
+      <p>Der Simulationsmonat</p>
+      <h2>Signale verstehen.<br>Entscheidungen prüfen.</h2>
+    </div>
+    <div class="access">
+      <p class="eyebrow">Privater Zugang</p>
+      <h1>Trading Agent</h1>
+      <p>Mit einem freigegebenen Google-Konto kannst du die Tagesberichte und die Entscheidungen der KI einsehen.</p>
+      <div id="google"></div>
+      <p id="status" role="status">Zugang wird geprüft …</p>
+      <button id="retry" hidden>Erneut prüfen</button>
+      <div class="notice"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></svg>Nur lesender Zugriff auf Testdaten</div>
+    </div>
+  </section>
+  <footer>codekessel &nbsp; / &nbsp; Trading Agent</footer>
+</main>
+</body>
+</html>

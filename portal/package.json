@@ -1,0 +1,1 @@
+{"name":"trading-agent-portal","private":true,"type":"module","engines":{"node":"22.x"},"scripts":{"test":"node --test tests/*.test.mjs"},"dependencies":{"@vercel/blob":"^3.0.1","google-auth-library":"^10.5.0","jose":"^6.1.0"}}
