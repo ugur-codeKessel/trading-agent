@@ -19,7 +19,8 @@ const post = {
 
 const keys = ['GOOGLE_CLIENT_ID', 'SESSION_SECRET', 'ALLOWED_EMAILS'];
 const saved = keys.map(key => [key, process.env[key]]);
-beforeEach(() => {
+beforeEach(t => {
+  t.mock.method(console, 'warn', () => {});
   process.env.GOOGLE_CLIENT_ID = clientId;
   process.env.SESSION_SECRET = randomBytes(32).toString('base64');
   process.env.ALLOWED_EMAILS = account.toUpperCase() + ', ' + email2;
@@ -53,7 +54,10 @@ test('configuration fails closed and never sends the allowlist or key', async t 
     const original = process.env[key];
     delete process.env[key];
     assert.deepEqual((await request()).body, { configured: false, authenticated: false });
-    assert.equal((await request(post)).headers['set-cookie'], undefined);
+    const denied = await request(post);
+    assert.equal(denied.headers.location, '/?auth=configuration');
+    assert.equal(denied.headers['set-cookie'], undefined);
+    assert.equal((await request({ url: '/api/auth?start=1' })).headers['set-cookie'], undefined);
     process.env[key] = original;
   }
   process.env.SESSION_SECRET = 'short';
@@ -65,16 +69,18 @@ test('rejects missing, duplicate, malformed and mismatched CSRF before contactin
   const verifier = mockGoogle(t);
   for (const cookie of ['', 'g_csrf_token=other', 'g_csrf_token=%ff', 'g_csrf_token=example; g_csrf_token=example']) {
     const res = await request({ ...post, headers: { ...post.headers, cookie } });
-    assert.equal(res.headers.location, '/?auth=denied');
+    assert.equal(res.headers.location, '/?auth=challenge');
     assert.equal(res.headers['set-cookie'], undefined);
   }
   for (const body of [null, { credential }, { ...post.body, g_csrf_token: ['example'] }]) {
-    assert.equal((await request({ ...post, body })).headers['set-cookie'], undefined);
+    const res = await request({ ...post, body });
+    assert.equal(res.headers.location, body ? '/?auth=challenge' : '/?auth=format');
+    assert.equal(res.headers['set-cookie'], undefined);
   }
   assert.equal(verifier.mock.callCount(), 0);
 });
 
-test('only an exact verified Gmail account with the requested audience can sign in', async t => {
+test('rejects unapproved addresses, unverified profiles, missing subjects and wrong audiences', async t => {
   for (const wrong of [
     { email: 'portal.test@gmail.com' }, { email: 'portaltest+fixture@gmail.com' },
     { email: account + '.example.test' }, { email_verified: false }, { email_verified: 'true' },
@@ -83,7 +89,7 @@ test('only an exact verified Gmail account with the requested audience can sign 
     const mock = mockGoogle(t, { ...claims, ...wrong });
     const res = await request(post);
     mock.mock.restore();
-    assert.equal(res.headers.location, '/?auth=denied');
+    assert.equal(res.headers.location, 'email' in wrong ? '/?auth=account' : '/?auth=verification');
     assert.equal(res.headers['set-cookie'], undefined);
   }
   process.env.ALLOWED_EMAILS = 'non-gmail@example.test';
@@ -93,9 +99,10 @@ test('only an exact verified Gmail account with the requested audience can sign 
 test('credential errors do not leak Google errors or tokens', async t => {
   t.mock.method(OAuth2Client.prototype, 'verifyIdToken', async () => { throw new Error(credential); });
   const result = await request(post);
-  assert.equal(result.headers.location, '/?auth=denied');
+  assert.equal(result.headers.location, '/?auth=verification');
   assert.equal(result.headers['set-cookie'], undefined);
   assert.equal(JSON.stringify(result).includes(credential), false);
+  assert.deepEqual(console.warn.mock.calls.map(call => call.arguments), [['portal_login_failure', 'verification']]);
 });
 
 test('signed sessions survive redirects, reject modification, expire and honor allowlist removal', async t => {
@@ -130,4 +137,138 @@ test('logout is a same-origin POST and removes the host-only cookie', async () =
   assert.equal(res.status, 200);
   assert.match(res.headers['set-cookie'], /^__Host-portal=; .*Max-Age=0$/);
   assert.equal((await request({ method: 'DELETE' })).status, 405);
+});
+
+async function beginPopup() {
+  const started = await request({ url: '/api/auth?start=1' });
+  assert.equal(started.status, 200);
+  const nonce = started.body.nonce;
+  assert.match(nonce, /^[A-Za-z0-9_-]{43}$/);
+  const cookie = '__Host-portal-login=' + nonce;
+  assert.equal(started.headers['set-cookie'], cookie + '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=600');
+  const headers = {
+    host, origin: 'https://' + host, 'content-type': 'application/json; charset=utf-8',
+    'x-login-nonce': nonce, cookie
+  };
+  return {
+    nonce, headers,
+    submit: (changes = {}, body = JSON.stringify({ credential })) => request({
+      method: 'POST', url: '/api/auth?popup=1', headers: { ...headers, ...changes }, body
+    })
+  };
+}
+
+function checkFailure(result, code, status = 403) {
+  assert.equal(result.status, status);
+  assert.deepEqual(result.body, { error: code });
+  assert.equal(result.headers['set-cookie'], undefined);
+  assert.equal(result.headers.location, undefined);
+}
+
+test('popup binds a Google ID token to the browser challenge and clears it on success', async t => {
+  const { nonce, headers, submit } = await beginPopup();
+  const verifier = mockGoogle(t, { ...claims, nonce });
+  const secondTab = await request({ url: '/api/auth?start=1', headers: { cookie: headers.cookie } });
+  assert.equal(secondTab.body.nonce, nonce);
+  assert.notEqual((await beginPopup()).nonce, nonce);
+  const result = await submit();
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, { authenticated: true });
+  assert.equal(result.headers.location, undefined);
+  assert.deepEqual(verifier.mock.calls[0].arguments, [{ idToken: credential, audience: clientId }]);
+  const [session, cleared] = result.headers['set-cookie'];
+  assert.match(session, /^__Host-portal=.+; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=28800$/);
+  assert.equal(cleared, '__Host-portal-login=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');
+  const loggedIn = await request({ url: '/api/auth?start=1', headers: { cookie: session.split(';')[0] } });
+  assert.deepEqual(loggedIn.body, { configured: true, authenticated: true, email: account });
+  assert.equal(loggedIn.headers['set-cookie'], undefined);
+  assert.equal(JSON.stringify(result).includes(credential), false);
+});
+
+test('popup checks origin, method payload type, cookie and header before Google verification', async t => {
+  const { nonce, headers, submit } = await beginPopup();
+  const verifier = mockGoogle(t, { ...claims, nonce });
+  for (const change of [
+    { host: undefined }, { origin: undefined }, { origin: 'null' },
+    { origin: 'http://' + host }, { origin: 'https://' + host + '.example.test' }
+  ]) checkFailure(await submit(change), 'origin');
+  for (const change of [
+    { cookie: undefined }, { cookie: '__Host-portal-login=bad' },
+    { cookie: headers.cookie + '; ' + headers.cookie },
+    { cookie: 'g_csrf_token=' + nonce },
+    { 'x-login-nonce': undefined }, { 'x-login-nonce': [nonce] },
+    { 'x-login-nonce': randomBytes(32).toString('base64url') }
+  ]) checkFailure(await submit(change), 'challenge');
+  checkFailure(await submit({ 'content-type': 'application/x-www-form-urlencoded' }), 'format', 400);
+  for (const invalid of ['{', null, {}, { credential: [] }, { credential: 'a'.repeat(16385) }]) {
+    checkFailure(await submit({}, invalid), 'format', 400);
+  }
+  assert.equal(verifier.mock.callCount(), 0);
+});
+
+test('popup never accepts a missing or mismatched ID token nonce, unverified or disabled account', async t => {
+  const { nonce, submit } = await beginPopup();
+  for (const [changes, code, status] of [
+    [{ nonce: undefined }, 'challenge', 403], [{ nonce: 'wrong' }, 'challenge', 403],
+    [{ email_verified: false }, 'verification', 401], [{ aud: 'other' }, 'verification', 401],
+    [{ email: 'portal.test+disabled@gmail.com' }, 'account', 403]
+  ]) {
+    const mock = mockGoogle(t, { ...claims, nonce, ...changes });
+    checkFailure(await submit(), code, status);
+    mock.mock.restore();
+  }
+  process.env.ALLOWED_EMAILS = email2;
+  mockGoogle(t, { ...claims, nonce });
+  checkFailure(await submit(), 'account');
+  assert.equal(JSON.stringify(console.warn.mock.calls.map(call => call.arguments)).includes(nonce), false);
+});
+
+test('verified consumer Gmail dot equivalents retain the returned address, with no plus or domain aliases', async t => {
+  const { nonce, submit } = await beginPopup();
+  process.env.ALLOWED_EMAILS = 'Synthetic.Portal.Fixture@gmail.com';
+  for (const email of ['syntheticportalfixture@gmail.com', 'synthetic.portal.fixture@gmail.com']) {
+    const mock = mockGoogle(t, { ...claims, nonce, email });
+    const result = await submit({}, { credential });
+    assert.equal(result.status, 200);
+    const cookie = result.headers['set-cookie'][0].split(';')[0];
+    process.env.ALLOWED_EMAILS = 'syntheticportalfixture@gmail.com';
+    assert.equal(await sessionEmail({ headers: { cookie } }), email);
+    mock.mock.restore();
+  }
+  for (const email of ['syntheticportalfixture+alias@gmail.com', 'syntheticportalfixture@googlemail.com',
+                       'syntheticportalfixture@example.test', 'syntheticportalfixture2@gmail.com']) {
+    const mock = mockGoogle(t, { ...claims, nonce, email });
+    checkFailure(await submit(), 'account');
+    mock.mock.restore();
+  }
+});
+
+test('popup failure emits only fixed diagnostics even when verifier throws sensitive content', async t => {
+  const { nonce, submit } = await beginPopup();
+  t.mock.method(OAuth2Client.prototype, 'verifyIdToken', async () => {
+    throw new Error([credential, account, nonce, process.env.SESSION_SECRET].join(' '));
+  });
+  const result = await submit();
+  checkFailure(result, 'verification', 401);
+  assert.deepEqual(console.warn.mock.calls.map(call => call.arguments), [['portal_login_failure', 'verification']]);
+  for (const value of [credential, account, nonce, process.env.SESSION_SECRET]) {
+    assert.equal(JSON.stringify(result).includes(value), false);
+  }
+});
+
+test('legacy redirect handles a streamed form body and rejects duplicate credentials', async t => {
+  const verifier = mockGoogle(t);
+  const data = new URLSearchParams(post.body).toString();
+  const result = await request({
+    ...post, body: undefined,
+    async *[Symbol.asyncIterator]() { yield Buffer.from(data.slice(0, 7)); yield data.slice(7); }
+  });
+  assert.equal(result.status, 303);
+  assert.equal(result.headers.location, '/');
+  for (const raw of [data + '&credential=second', data + '&g_csrf_token=example']) {
+    const malformed = await request({ ...post, body: Buffer.from(raw) });
+    assert.equal(malformed.headers.location, '/?auth=format');
+    assert.equal(malformed.headers['set-cookie'], undefined);
+  }
+  assert.equal(verifier.mock.callCount(), 1);
 });

@@ -4,7 +4,7 @@ Dieses Portal veröffentlicht ausschließlich die Weboberfläche und zwei Server
 
 ## Zugang
 
-Im Google Cloud-Projekt einen OAuth-Webclient für diese Anwendung einrichten. Für eine Produktionsdomain wie `https://codekessel-trading-agent.vercel.app` ist diese Basis-URL der autorisierte JavaScript-Ursprung. Die vollständige Weiterleitungsadresse lautet `https://codekessel-trading-agent.vercel.app/api/auth`. Nur die vereinbarten Konten als Testnutzer zulassen, falls die Anwendung im Testmodus ist. Der Webclient benötigt hier kein Client-Secret. Die Anmeldung funktioniert über Google Identity Services per Formular-POST.
+Im Google Cloud-Projekt einen OAuth-Webclient für diese Anwendung einrichten. Für eine Produktionsdomain wie `https://codekessel-trading-agent.vercel.app` ist diese Basis-URL der autorisierte JavaScript-Ursprung. Die vollständige Weiterleitungsadresse lautet `https://codekessel-trading-agent.vercel.app/api/auth`. Nur die vereinbarten Konten als Testnutzer zulassen, falls die Anwendung im Testmodus ist. Der Webclient benötigt hier kein Client-Secret. Im Google-Fenster wählt der Nutzer sein Konto. Das Portal sendet die Google-Antwort an seine eigene Domain. Der Server vergleicht den zufälligen Anmeldewert im signierten Google-Token mit dem Wert der laufenden Browsersitzung. Bereits geöffnete ältere Seiten können weiterhin den abgesicherten Formular-POST verwenden.
 
 In den Produktionseinstellungen des Projekts auf Vercel einrichten und danach neu deployen. Keine dieser Variablen gehört ins Repository oder in Frontend-Builds.
 
@@ -16,7 +16,7 @@ In den Produktionseinstellungen des Projekts auf Vercel einrichten und danach ne
 | BLOB_READ_WRITE_TOKEN | Über den verbundenen privaten Vercel-Blob-Speicher |
 | PAPER_UPLOAD_TOKEN | Separater zufälliger Schlüssel für den ausschließlich schreibenden Berichtsexport |
 
-Ohne gültige Google-Konfiguration bleibt das Portal gesperrt. Der Server prüft das Google-Token und die genaue Adresse. Die Sitzung läuft nach acht Stunden ab. Der Berichtsabruf prüft die Freigabe bei jedem Aufruf erneut. Beide zugelassenen Nutzer haben dieselben Leserechte. Der API-Schlüssel für den Upload gewährt keinen Lesezugang. Wechselt die Produktionsdomain, müssen die Google-Einstellungen und das Upload-Ziel gemeinsam aktualisiert werden.
+Ohne gültige Google-Konfiguration bleibt das Portal gesperrt. Der Server prüft das Google-Token und die bestätigte Gmail-Adresse. Bei privaten Gmail-Adressen werden gleichwertige Punktschreibweisen berücksichtigt. Plus-Zusätze und Workspace-Domains erhalten keine zusätzliche Berechtigung. Die Sitzung läuft nach acht Stunden ab. Der Berichtsabruf prüft die Freigabe bei jedem Aufruf erneut. Beide zugelassenen Nutzer haben dieselben Leserechte. Der API-Schlüssel für den Upload gewährt keinen Lesezugang. Wechselt die Produktionsdomain, müssen die Google-Einstellungen und das Upload-Ziel gemeinsam aktualisiert werden.
 
 ## Betrieb und Grenzen
 

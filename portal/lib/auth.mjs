@@ -1,17 +1,24 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import { SignJWT, jwtVerify } from 'jose';
 
 const google = new OAuth2Client();
 const ISSUER = 'trading-portal';
 const COOKIE = '__Host-portal';
+const CHALLENGE = '__Host-portal-login';
 const MAX_AGE = 8 * 60 * 60;
 
 function gmail(value) {
   if (typeof value !== 'string' || value.length > 254) return null;
   const email = value.toLowerCase();
-  // Do not collapse dots or remove +suffixes. Access requires an exact match.
   return /^[a-z0-9][a-z0-9.+_-]*@gmail\.com$/.test(email) ? email : null;
+}
+
+// Consumer Gmail addresses identify the same inbox with or without dots.
+// No plus stripping, domain aliases, or Workspace addresses.
+function identity(email) {
+  if (!email || !/^[a-z0-9]+(?:\.[a-z0-9]+)*@gmail\.com$/.test(email)) return email;
+  return email.slice(0, -10).replaceAll('.', '') + '@gmail.com';
 }
 
 function config() {
@@ -19,7 +26,7 @@ function config() {
   const key = Buffer.from(process.env.SESSION_SECRET?.trim() || '', 'utf8');
   const emails = (process.env.ALLOWED_EMAILS || '').split(/[,;\s]+/).filter(Boolean).map(gmail);
   if (!clientId || key.length < 32 || !emails.length || emails.includes(null)) return null;
-  return { clientId, key, allowed: new Set(emails) };
+  return { clientId, key, allowed: new Set(emails.map(identity)) };
 }
 
 export function publicClientId() {
@@ -37,12 +44,26 @@ function cookie(req, name) {
   }
 }
 
-function validCsrf(req, value) {
-  const expected = cookie(req, 'g_csrf_token');
-  if (!expected || typeof value !== 'string' || !value || value.length > 1024) return false;
-  const a = Buffer.from(expected);
-  const b = Buffer.from(value);
-  return a.length === b.length && timingSafeEqual(a, b);
+function same(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b || b.length > 1024) return false;
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+function challengeCookie(value, lifetime) {
+  return CHALLENGE + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=' + lifetime;
+}
+
+export function createChallenge(req, res) {
+  const prior = cookie(req, CHALLENGE);
+  const value = /^[A-Za-z0-9_-]{43}$/.test(prior || '') ? prior : randomBytes(32).toString('base64url');
+  res.setHeader('Set-Cookie', challengeCookie(value, 600));
+  return value;
+}
+
+export function clearChallenge() {
+  return challengeCookie('', 0);
 }
 
 function sessionCookie(token, lifetime) {
@@ -53,20 +74,41 @@ export function clearCookie() {
   return sessionCookie('', 0);
 }
 
-export async function signIn(req, body) {
+export class LoginError extends Error {
+  constructor(code) { super(code); this.code = code; }
+}
+
+export async function signIn(req, body, { popup = false } = {}) {
   const settings = config();
   const credential = body?.credential;
-  if (!settings || !validCsrf(req, body?.g_csrf_token) ||
-      typeof credential !== 'string' || !credential || credential.length > 16384) return null;
+  if (!settings) throw new LoginError('configuration');
+  const nonce = cookie(req, CHALLENGE);
+  if (popup) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(nonce || '') || !same(nonce, req.headers['x-login-nonce'])) {
+      throw new LoginError('challenge');
+    }
+  } else if (!same(cookie(req, 'g_csrf_token'), body?.g_csrf_token)) {
+    // Older pages can still submit a GIS redirect form. Never skip either check.
+    throw new LoginError('challenge');
+  }
+  if (typeof credential !== 'string' || !credential || credential.length > 16384) {
+    throw new LoginError('format');
+  }
 
-  // Google's verifier checks the signature, time window, issuer and audience.
-  const ticket = await google.verifyIdToken({ idToken: credential, audience: settings.clientId });
-  const user = ticket.getPayload();
-  const email = gmail(user?.email);
-  if (!email || !settings.allowed.has(email) || user.email_verified !== true ||
-      !user.sub || user.aud !== settings.clientId) return null;
+  let user;
+  try {
+    const ticket = await google.verifyIdToken({ idToken: credential, audience: settings.clientId });
+    user = ticket.getPayload();
+  } catch {
+    throw new LoginError('verification');
+  }
+  if (!user?.sub || user.aud !== settings.clientId || user.email_verified !== true) {
+    throw new LoginError('verification');
+  }
+  if (popup && !same(nonce, user.nonce)) throw new LoginError('challenge');
+  const email = gmail(user.email);
+  if (!email || !settings.allowed.has(identity(email))) throw new LoginError('account');
 
-  // Never store the Google credential in the browser or session.
   const token = await new SignJWT({ email })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject(user.sub)
@@ -92,8 +134,7 @@ export async function sessionEmail(req) {
       requiredClaims: ['sub', 'iat', 'exp', 'email']
     });
     const email = gmail(payload.email);
-    // Re-check permissions even for sessions created before a config change.
-    return settings.allowed.has(email) ? email : null;
+    return settings.allowed.has(identity(email)) ? email : null;
   } catch {
     return null;
   }
