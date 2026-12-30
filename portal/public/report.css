@@ -96,3 +96,18 @@
   .report .brand { align-items: flex-start; flex-direction: column; gap: 0 }
   .report .brand span { border: 0; padding: 0 }
 }
+.report .controls { flex-wrap: wrap }
+.report .example-toggle { color: var(--green); border-color: #9acabd; background: #e7f6f0 }
+.report .example-toggle:hover { background: #d3eee3 }
+.report .setup-links { display: flex; flex-wrap: wrap; column-gap: 22px; row-gap: 10px; margin: 20px 0 }
+.report .setup-links a { color: var(--green); font-size: 14px; font-weight: 600; text-underline-offset: 3px }
+.report .ref { color: var(--muted); font-size: 12px }
+.report .sidebar { min-width: 0 }
+.report .explanation { color: var(--green); margin-top: 12px; font-size: 13px }
+.report summary { cursor: pointer; font-weight: 560 }
+.report .explanation p { color: var(--ink) }
+.report .lab { padding-bottom: 36px }
+@media (max-width: 700px) {
+  .report .example-toggle { width: 100% }
+  .report .controls select { min-width: min(120px,100%) }
+}

@@ -41,7 +41,9 @@ def parse_origin(value):
 
 
 def upload(origin, token, report):
-    if report.get("mode") != "paper_trading" or report.get("schema_version") != 1:
+    if (report.get("mode") != "paper_trading"
+            or report.get("schema_version") != export_paper.SCHEMA_VERSION
+            or not isinstance(report.get("executions"), list) or "model_cost_usd" not in report):
         raise StopUpload("Kein gültiger Paperbericht. Upload abgebrochen.")
     payload = json.dumps(report, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     # Verified TLS without environment-based key logging. Direct HTTP client:

@@ -77,6 +77,13 @@ def _row(run: dict, ended: dict | None, order: dict | None) -> dict:
         "result": next((x for x in (run["result"], order) if isinstance(x, dict)), None),
         "ended": ended and {"stock": ended["stock"], "market": ended["market"]},
     }
+    # Link only a confirmed entry result, never an id from the model's tool input.
+    if row["said"] in {"opened", "called"}:
+        entry = order if row["said"] == "called" else run["result"]
+        if isinstance(entry, dict) and entry.get("ok", True) is True:
+            order_id = entry.get("entryOrderId")
+            if type(order_id) is int and order_id > 0:
+                row["entryOrderId"] = order_id
     return row | ({"first_look": answer["reason"]} if run["reason"] == "worth_reading" else {})
 
 

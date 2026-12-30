@@ -21,10 +21,12 @@ Ohne gültige Google-Konfiguration bleibt das Portal gesperrt. Der Server prüft
 
 ## Betrieb und Grenzen
 
-1. Ein angemeldetes Paper-Gateway und ibclient mit einem einzelnen DU-Testdepot auf einem getrennten Rechner betreiben. Den KI-Agenten und seine Datenquellen dort konfigurieren. Die einzelnen ibclient-Strategien sind experimentell.
+Über **Beispiel ausprobieren** lässt sich ein fiktiver Handelstag im Browser nachvollziehen. Sechs feste Szenarien zeigen unter anderem veraltete Kurse, ein unerreichtes Limit und eine Teilausführung. Der Vergleich variiert nur den Nachrichtenfilter. Die Seite arbeitet dafür ohne Modellaufruf und Brokerzugang. Die Daten bleiben getrennt von den Tagesberichten. Das Beispiel prüft weder die Verbindung zu IBKR noch die Wirksamkeit einer Handelsstrategie.
+
+1. TWS im Paper-Modus oder ein geeignetes Paper-Gateway und ibclient mit einem einzelnen DU-Testdepot auf einem getrennten Rechner betreiben. Den KI-Agenten und seine Datenquellen dort konfigurieren. Die einzelnen ibclient-Strategien sind experimentell. Für die [lokale Vorprüfung](../ops/README.md) genügt Lesezugriff.
 2. Den [Export](../paper_bridge/README.md) aktivieren. Vor dem ersten Upload Zielhost und Betriebsart prüfen. Das Portal kann weder den Rechner starten noch die Anmeldung bei IBKR übernehmen.
 3. Der Server akzeptiert nur aktuelle Testberichte, keine Aufträge. Pro New Yorker Handelstag bleibt der letzte Stand unter einem privaten Objektschlüssel erhalten. Die Oberfläche zeigt bis zu 31 Tage. Ältere Dateien werden nicht automatisch gelöscht. Die Zeiten im Journal sind Börsenzeiten in New York.
-4. Eine Entscheidung ist kein Ausführungsbeleg. Das angezeigte Ergebnis gehört zum gesamten Testdepot. Für den Vergleich mit und ohne Nachrichten braucht es zwei getrennte Versuche. Eine Zuordnung der Rendite zu einzelnen Meldungen ist noch nicht umgesetzt.
+4. Das Portal liest die Formate 1 und 2. Ab Version 2 zeigt es auch die gemeldeten Ausführungen, deren Gebühren und die separaten KI-Kosten. Eindeutige Aktieneinstiege verweisen auf eine Entscheidung im selben Bericht. Das Ergebnis gehört zum gesamten Testdepot. Eine Zuordnung der Rendite zu einzelnen Meldungen ist noch nicht umgesetzt.
 
 Die 31-Tage-Ansicht startet keine Simulation. Das Portal schaltet nie automatisch in den Echtgeldbetrieb. Das ursprüngliche Projekt enthält daneben separate Orderwege. Deshalb keine Echtgeldzugänge auf dem Testrechner hinterlegen.
 

@@ -1,0 +1,22 @@
+[Unit]
+Description=IBKR Paper – Tagesbericht alle 15 Minuten
+StartLimitIntervalSec=300
+StartLimitBurst=4
+
+[Service]
+Type=exec
+WorkingDirectory=%h/trading-agent
+LoadCredentialEncrypted=paper-upload:%h/.config/paper-export/paper-upload.cred
+# ":" prevents systemd itself from expanding shell variables.
+ExecStart=:/bin/sh -ec 'PAPER_UPLOAD_TOKEN="$(/usr/bin/cat "$CREDENTIALS_DIRECTORY/paper-upload")"; export PAPER_UPLOAD_TOKEN; exec /usr/bin/python3 -B -E -s paper_bridge/publish.py --interval 900'
+Restart=on-failure
+RestartSec=30s
+# publish.py stops deliberately on rejected credentials, redirects or TLS errors.
+RestartPreventExitStatus=1 2 130
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=yes
+UnsetEnvironment=ANTHROPIC_API_KEY SEC_USER_AGENT PAPER_UPLOAD_TOKEN SESSION_SECRET BLOB_READ_WRITE_TOKEN
+
+[Install]
+WantedBy=default.target

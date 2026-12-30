@@ -187,3 +187,123 @@ test('invalid stored data and service errors never expose raw bodies or secrets'
   storage.list = async () => { throw new Error(process.env.BLOB_READ_WRITE_TOKEN); };
   assert.deepEqual((await get()).body, { error: 'report_unavailable' });
 });
+
+function paperV2() {
+  const report = snapshot();
+  const entry = { ...report.decisions[0], action: 'opened', direction: 'up' };
+  const fill = {
+    timestamp: day + 'T07:41:00-05:00', symbol: 'XYZ', side: 'BUY', quantity: 1.5,
+    price: 28.5, currency: 'USD', commission: 0.25, commission_currency: 'EUR',
+    realized_pnl: null, security_type: 'STK', decision_index: 0
+  };
+  return { ...report, schema_version: 2, decisions: [entry], executions: [fill], model_cost_usd: 0.016 };
+}
+
+test('v2 reads and replaces a legacy record, preserving partial fills and unknown fees', async t => {
+  const { files, post, get } = await fixture(t);
+  const legacy = snapshot();
+  files.set('paper/' + day + '.json', JSON.stringify(legacy));
+  assert.deepEqual((await get()).body.report, legacy);
+  const doc = paperV2();
+  const fill = doc.executions[0];
+  doc.executions.push({ ...fill }, {
+    ...fill, side: 'SELL', decision_index: null, realized_pnl: -1.5,
+    commission: null, commission_currency: null, currency: null
+  });
+  assert.equal((await post(Buffer.from(JSON.stringify(doc)))).status, 201);
+  assert.deepEqual((await get()).body.report, doc);
+  assert.equal((await post({ ...doc, executions: [], decisions: [], model_cost_usd: null })).status, 201);
+  assert.equal((await post({ ...doc, model_cost_usd: 0 })).status, 201);
+  doc.decisions[0] = { ...doc.decisions[0], direction: 'down', action: 'called' };
+  doc.executions = [{ ...fill, side: 'SELL' }];
+  assert.equal((await post(doc)).status, 201);
+});
+
+test('v2 strictly rejects wrong shapes, private identifiers and invalid trade fields', async t => {
+  const { post, calls } = await fixture(t);
+  const doc = paperV2();
+  const fill = doc.executions[0];
+  for (const change of [
+    { mode: 'live_trading' }, { schema_version: 1 }, { schema_version: '2' }, { schema_version: 3 },
+    { demo: true }, { clientId: 1 }, { model_cost_usd: -0.01 }, { model_cost_usd: '1' },
+    { model_cost_usd: Infinity }, { executions: null }, { executions: [{}] }, { executions: [null] }
+  ]) assert.equal((await post({ ...doc, ...change })).status, 400);
+  for (const key of ['executions', 'model_cost_usd']) {
+    const incomplete = { ...doc };
+    delete incomplete[key];
+    assert.equal((await post(incomplete)).status, 400);
+  }
+  for (const key of Object.keys(fill)) {
+    const incomplete = { ...fill };
+    delete incomplete[key];
+    assert.equal((await post({ ...doc, executions: [incomplete] })).status, 400);
+  }
+  for (const change of [
+    { orderId: 1 }, { execId: 'private' }, { orderRef: 'manual:dashboard' }, { account: 'DU12345' },
+    { symbol: null }, { symbol: '  ' }, { symbol: 'DU123456' }, { symbol: 'A'.repeat(49) },
+    { security_type: null }, { security_type: 'U123456' }, { security_type: 'A'.repeat(17) },
+    { side: 'BOT' }, { quantity: -1 }, { quantity: 0 }, { quantity: true }, { price: null },
+    { price: Number.MAX_VALUE }, { price: NaN }, { currency: 'Dollar' }, { commission: '3' },
+    { commission_currency: 'usd' }, { realized_pnl: Infinity }, { decision_index: '0' },
+    { decision_index: -1 }, { decision_index: 0.5 }, { decision_index: 1 }
+  ]) assert.equal((await post({ ...doc, executions: [{ ...fill, ...change }] })).status, 400);
+  for (const change of [
+    { entryOrderId: 42 }, { reason: 'execId=123' }, { title: 'OrderRef: algo:agent_desk' },
+    { chance: 1.5 }, { horizon_days: -1 }
+  ]) assert.equal((await post({ ...doc, decisions: [{ ...doc.decisions[0], ...change }] })).status, 400);
+  assert.deepEqual(calls, []);
+});
+
+test('links must point to a compatible stock entry in the same report', async t => {
+  const { post, calls } = await fixture(t);
+  const doc = paperV2();
+  const fill = doc.executions[0];
+  for (const change of [
+    { symbol: 'OTHER' }, { kind: 'review' }, { action: 'passed' }, { action: 'closed' },
+    { direction: 'down' }, { timestamp: day + 'T07:42:00-05:00' }
+  ]) {
+    const decisions = [{ ...doc.decisions[0], ...change }];
+    assert.equal((await post({ ...doc, decisions })).status, 400);
+  }
+  assert.equal((await post({ ...doc, executions: [{ ...fill, security_type: 'OPT' }] })).status, 400);
+  assert.deepEqual(calls, []);
+  const decisions = [snapshot().decisions[0], doc.decisions[0]];
+  assert.equal((await post({ ...doc, decisions, executions: [{ ...fill, decision_index: 1 }] })).status, 201);
+});
+
+test('v1 and v2 check actual New York calendar dates, offset, and event chronology', async t => {
+  const { post, calls } = await fixture(t);
+  const doc = paperV2();
+  for (const timestamp of [
+    day + 'T04:59:59Z', day + 'T00:05:00+01:00', day + 'T07:40:00',
+    day + 'T07:00:00+16:00', day + 'T13:00:01Z', '2026-02-29T05:30:00Z'
+  ]) {
+    for (const base of [snapshot(), doc]) {
+      const decisions = [{ ...base.decisions[0], timestamp }];
+      assert.equal((await post({ ...base, decisions })).status, 400);
+    }
+    const executions = [{ ...doc.executions[0], timestamp, decision_index: null }];
+    assert.equal((await post({ ...doc, executions })).status, 400);
+  }
+  assert.deepEqual(calls, []);
+  const midnight = { ...doc.executions[0], timestamp: day + 'T05:00:00Z', decision_index: null };
+  assert.equal((await post({ ...doc, executions: [midnight] })).status, 201);
+  const previous = '2026-12-29';
+  const instant = previous + 'T23:59:59-05:00';
+  t.mock.timers.setTime(Date.parse(instant));
+  const utc = { ...midnight, timestamp: day + 'T04:59:59Z' };
+  assert.equal((await post({ ...doc, trading_day: previous, captured_at: instant,
+    decisions: [], executions: [utc] })).status, 201);
+});
+
+test('stored v2 validation also rejects leaked IDs and broken references', async t => {
+  const { files, get } = await fixture(t);
+  const doc = paperV2();
+  for (const change of [{ execId: 'private' }, { decision_index: 5 }]) {
+    const executions = [{ ...doc.executions[0], ...change }];
+    files.set('paper/' + day + '.json', JSON.stringify({ ...doc, executions }));
+    const response = await get();
+    assert.equal(response.status, 503);
+    assert.deepEqual(response.body, { error: 'report_unavailable' });
+  }
+});

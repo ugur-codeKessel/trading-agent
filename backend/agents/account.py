@@ -295,7 +295,9 @@ class Account:
         )
         if holding.stop_id is None and (regular or not await self._restop(holding, stop)):
             await self._bare(holding)
+        order_id = got.get("orderId")
         return {
+            **({"entryOrderId": order_id} if type(order_id) is int and order_id > 0 else {}),
             "shares": holding.shares * side,
             "average_price": round(holding.entry, 4),
             "stop": stop,

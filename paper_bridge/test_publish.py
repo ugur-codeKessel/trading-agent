@@ -50,6 +50,9 @@ class PublishTest(unittest.TestCase):
         self.assertNotIn("DU123456", body)
         self.assertNotIn(self.token, body)
         self.assertEqual(json.loads(body)["decisions"][0]["reason"], "Outlook raised.")
+        self.assertEqual(json.loads(body)["schema_version"], 2)
+        self.assertEqual(json.loads(body)["executions"], [])
+        self.assertIsNone(json.loads(body)["model_cost_usd"])
         self.assertIn("201", self.output.getvalue())
         self.conn.close.assert_called_once()
         self.sleep.assert_not_called()
@@ -80,9 +83,15 @@ class PublishTest(unittest.TestCase):
     def test_non_paper_never_uploaded(self):
         self.payload["/health"]["mode"] = "live_trading"
         self.assertEqual(publish.main([]), 1)
-        self.https.assert_not_called()
         with self.assertRaises(publish.StopUpload):
-            publish.upload(("example.invalid", 443), self.token, {"mode": "live_trading"})
+            publish.upload(("example.invalid", 443), self.token,
+                           {"mode": "live_trading", "schema_version": 2, "executions": [], "model_cost_usd": None})
+        self.https.assert_not_called()
+
+    def test_v1_never_uploaded(self):
+        with self.assertRaises(publish.StopUpload):
+            publish.upload(("example.invalid", 443), self.token,
+                           {"mode": "paper_trading", "schema_version": 1})
         self.https.assert_not_called()
 
     def test_redirect_is_fatal(self):

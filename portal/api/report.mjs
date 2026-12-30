@@ -15,7 +15,7 @@ function isDay(day) {
 
 function isTime(value) {
   return typeof value === 'string' &&
-    /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
+    /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/.test(value) &&
     isDay(value.slice(0, 10)) && Number.isFinite(Date.parse(value));
 }
 
@@ -26,31 +26,69 @@ function fields(record, spec) {
     Object.entries(spec).every(([key, check]) => Object.hasOwn(record, key) && check(record[key]));
 }
 
-const numeric = value => value === null || Number.isFinite(value);
-const forbidden = /[\p{C}\p{Zl}\p{Zp}]|\b(?:D?[UFA]\d{3,}\b|sk-[\w-]+|bearer\s+\S+|(?:api[_ -]?key|token|password|secret)\s*[:=]\s*\S+|https?:\/\/)/iu;
+const finite = value => Number.isFinite(value) && Math.abs(value) < 1e300;
+const numeric = value => value === null || finite(value);
+const currency = value => value === null || (typeof value === 'string' && /^[A-Z]{3}$/.test(value));
+const forbidden = /[\p{C}\p{Zl}\p{Zp}]|\b(?:D?[UFA]\d{3,}\b|sk-[\w-]+|bearer\s+\S+|(?:api[_ -]?key|token|password|secret|(?:entry)?order[_ -]?(?:id|ref)|(?:client|exec|perm|account)[_ -]?id)\s*[:=]\s*\S+|https?:\/\/)/iu;
 const text = max => value => value === null || (typeof value === 'string' &&
   value.length <= max * 2 && [...value].length <= max && !forbidden.test(value));
+const symbol = value => text(48)(value) && value !== null && value.trim().length > 0;
 const positionFields = {
   symbol: text(48), quantity: numeric, currency: text(3), security_type: text(16), local_symbol: text(64)
 };
 const decisionFields = {
   timestamp: isTime, symbol: text(48), kind: text(24), action: text(32), title: text(500),
   reason: text(2048), source: text(160), agent: text(64), direction: text(12),
-  chance: numeric, horizon_days: numeric
+  chance: x => x === null || (finite(x) && x >= 0 && x <= 1),
+  horizon_days: x => x === null || (Number.isSafeInteger(x) && x >= 0)
 };
+const executionFields = {
+  timestamp: isTime, symbol, side: x => x === 'BUY' || x === 'SELL',
+  quantity: x => finite(x) && x > 0, price: finite, currency,
+  commission: numeric, commission_currency: currency, realized_pnl: numeric,
+  security_type: x => text(16)(x) && x !== null && /^[A-Z0-9_]{1,16}$/.test(x),
+  decision_index: x => x === null || (Number.isSafeInteger(x) && x >= 0)
+};
+const baseFields = {
+  schema_version: x => x === 1,
+  mode: x => x === 'paper_trading',
+  captured_at: isTime,
+  trading_day: isDay,
+  market_data_live: x => x === null || typeof x === 'boolean',
+  currency, daily_pnl: numeric, realized_pnl: numeric, unrealized_pnl: numeric,
+  positions: x => Array.isArray(x) && x.every(row => fields(row, positionFields)),
+  decisions: x => Array.isArray(x) && x.every(row => fields(row, decisionFields) &&
+    (row.action !== null || row.reason === null))
+};
+const v2Fields = {
+  ...baseFields,
+  schema_version: x => x === 2,
+  model_cost_usd: x => x === null || (finite(x) && x >= 0),
+  executions: x => Array.isArray(x) && x.every(row => fields(row, executionFields))
+};
+
+function validLink(fill, decisions) {
+  if (fill.decision_index === null) return true;
+  // IDs stay on the bridge. Verify the cross-checks possible in a redacted report.
+  const entry = decisions[fill.decision_index];
+  return entry !== undefined && fill.security_type === 'STK' && entry.kind === 'news' &&
+    (entry.action === 'opened' || entry.action === 'called') && entry.symbol === fill.symbol &&
+    (entry.direction === null || entry.direction === (fill.side === 'BUY' ? 'up' : 'down')) &&
+    Date.parse(entry.timestamp) <= Date.parse(fill.timestamp);
+}
+
 function validReport(doc) {
-  return fields(doc, {
-    schema_version: x => x === 1,
-    mode: x => x === 'paper_trading',
-    captured_at: isTime,
-    trading_day: isDay,
-    market_data_live: x => x === null || typeof x === 'boolean',
-    currency: x => x === null || (typeof x === 'string' && /^[A-Z]{3}$/.test(x)),
-    daily_pnl: numeric, realized_pnl: numeric, unrealized_pnl: numeric,
-    positions: x => Array.isArray(x) && x.every(row => fields(row, positionFields)),
-    decisions: x => Array.isArray(x) && x.every(row => fields(row, decisionFields) &&
-      row.timestamp.slice(0, 10) === doc.trading_day && (row.action !== null || row.reason === null))
-  }) && ny.format(Date.parse(doc.captured_at)) === doc.trading_day;
+  const v2 = doc?.schema_version === 2;
+  if (!fields(doc, v2 ? v2Fields : baseFields)) return false;
+  const captured = Date.parse(doc.captured_at);
+  if (ny.format(captured) !== doc.trading_day) return false;
+  // The bridge truncates captured_at to seconds. Executions may retain microseconds.
+  const inWindow = row => {
+    const instant = Date.parse(row.timestamp);
+    return ny.format(instant) === doc.trading_day && instant < captured + 1000;
+  };
+  return doc.decisions.every(inWindow) &&
+    (!v2 || doc.executions.every(fill => inWindow(fill) && validLink(fill, doc.decisions)));
 }
 
 function respond(res, status, data) {
